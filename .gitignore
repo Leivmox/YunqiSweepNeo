@@ -1,0 +1,14 @@
+# 编译输出与打包产物
+out/
+build/
+target/
+*.class
+*.jar
+
+# IDE / 编辑器
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath

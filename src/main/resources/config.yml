@@ -1,0 +1,213 @@
+# ============================================================
+#  云栖扫雷Neo (YunqiSweepNeo) - 站立点击版扫雷
+#
+#  玩法：右键闲置棋盘打开菜单 -> 新游戏
+#  -> 左键棋盘格 = 翻开（数字格上为和弦开圈）
+#  -> 右键棋盘格 = 插旗/拔旗（数字格上同样和弦开圈）
+#  局主长时间无操作（hijack-after-seconds）后，其他人右键棋盘
+#  可打开菜单强行开局；无操作超过 abandon-after-seconds 棋局作废。
+#  棋盘是贴地的实体（底盘 + 格线 + 256 块盖板），翻开后盖板消失、
+#  数字以平铺的 TextDisplay 显示，不占用真实方块，
+#  重启后棋盘与残局自动重建（仅展示；不可继续）。
+#  颜色代码：&0-&f，HEX 颜色：&#RRGGBB
+#  材料名参考：https://hub.spigotmc.org/javadocs/spigot/org/bukkit/Material.html
+# ============================================================
+
+config-version: 1
+
+# 聊天前缀
+prefix: '&6[云栖扫雷Neo] &r'
+
+# 棋盘外观（贴地底盘 + 格线 + 盖板 + 交互实体）
+table:
+  # 底盘材质（翻开后格子的底色）
+  base-material: LIGHT_GRAY_CONCRETE
+  # 底盘厚度（格）
+  base-thickness: 0.013
+  # 底盘四周外扩留白（格），决定底盘大小
+  margin: 0.10
+  # 单个格子边长（格），16 格 * 0.105 ≈ 1.7 格宽；嫌数字小可加大
+  cell-size: 0.105
+  # 格线材质（格子边框颜色）
+  line-material: BLACK_CONCRETE
+  # 格线粗细（格）
+  line-width: 0.007
+  # 格线高度（格）
+  line-height: 0.005
+  # 盖板材质（未翻开格子的颜色）
+  cover-material: GRAY_CONCRETE
+  # 盖板高度/厚度（格）
+  cover-height: 0.017
+  # 数字大小（TextDisplay 缩放，1.0 约 0.25 格高）
+  number-scale: 0.30
+  # 数字离底盘顶面的高度（格）
+  number-hover: 0.007
+  # 数字颜色（1-8 各自独立，经典扫雷配色）
+  number-colors:
+    1: '&#2C6BFF'
+    2: '&#23A559'
+    3: '&#FF4444'
+    4: '&#1B2E8C'
+    5: '&#9C2B2B'
+    6: '&#1FA0A0'
+    7: '&#1A1A1A'
+    8: '&#7A7A7A'
+  # 旗/雷符号大小
+  symbol-scale: 0.33
+  # 旗离底盘顶面的高度（格，默认浮在盖板上方）
+  flag-hover: 0.025
+  # 旗的符号与颜色
+  flag-text: '⚑'
+  flag-color: '&#FF3D3D'
+  # 雷的符号与颜色（exploded 为踩中的那颗）
+  mine-text: '✹'
+  mine-color: '&#1A1A1A'
+  exploded-color: '&#FF2222'
+  # 顶部信息条（笑脸/剩余雷数/计时）数字颜色（红色）
+  header-color: '&#FF3D3D'
+  # 顶部笑脸：进行中 / 胜利 / 踩雷（注：Minecraft 字体不含彩色 emoji，😊😎 会显示为方块，
+  # 默认用字体支持的黑白符号，可自行更换）
+  face-playing-text: '☺'
+  face-playing-color: '&#FFD700'
+  face-won-text: '☻'
+  face-won-color: '&#23A559'
+  face-lost-text: '☠'
+  face-lost-color: '&#FF3D3D'
+  # 笑脸离其盖板顶面的高度（格，类似盖子上有旗帜的效果）
+  face-hover: 0.012
+  # 和弦提示：点击已翻开的数字格但周围旗数不够时，周围一圈未开格子短暂变浅色
+  # 提示盖板材质（浅色）
+  chord-hint-material: WHITE_CONCRETE
+  # 提示持续时间（秒，可小数；设为 0 关闭提示）
+  chord-hint-seconds: 0.2
+  # 数字/符号的世界坐标整体偏移（格；居中校准已内置源码并随棋盘朝向旋转，此项仅作额外微调，默认 0）
+  text-offset-x: 0.0
+  text-offset-y: 0.0
+  text-offset-z: 0.0
+
+game:
+  # 棋盘规格（路数，创建棋盘时生效）
+  board-size: 16
+  # 雷数
+  mines: 40
+  # 局主无操作多久后，其他人右键棋盘可打开菜单强行开局（秒）；设为 0 关闭
+  hijack-after-seconds: 60
+  # 无操作多久后棋局自动作废（秒，不计胜负，棋盘保留展示）；设为 0 关闭
+  abandon-after-seconds: 180
+  # 胜利后在棋盘正上方 2 格放庆祝烟花（无伤害）
+  win-firework: true
+  # 棋盘内容定期落盘间隔（秒）：重启后保留残局展示（不可继续）
+  save-interval-seconds: 10
+
+# 棋盘上方悬浮字（换行用 \n，支持 & 颜色代码）
+hologram:
+  # 悬浮字离棋盘地面的高度（格）
+  height: 2.0
+  # 无棋局时（结束后同样显示，不记录上一局玩家与用时）
+  no-game: "当前没有扫雷进行中\n&f右键棋盘开始新游戏"
+  # 对局中
+  playing: "&e%player% &r正在扫雷\n&7左键开雷 · 右键插旗"
+  # 胜利后
+  won: "&a%player% 扫雷成功！\n&7用时 %time% · 右键棋盘再来一局"
+  # 踩雷后
+  lost: "&c%player% 踩雷了！\n&7用时 %time% · 右键棋盘再来一局"
+
+# 右键闲置棋盘打开的菜单
+menu:
+  title: '云栖扫雷Neo'
+  rows: 3
+  items:
+    background:
+      material: GRAY_STAINED_GLASS_PANE
+      display-name: '&7'
+    new-game:
+      slot: 11
+      material: BRUSH
+      display-name: '&c&l新游戏'
+      lore:
+      - '&7清空棋盘，开始一局新的扫雷。'
+      - '&716x16 雷区，40 颗雷。'
+      - ''
+      - '&c如果有玩家正在游戏，将强行结束该玩家的游戏。'
+    stats:
+      slot: 15
+      material: WRITABLE_BOOK
+      display-name: '&b&l扫雷统计'
+      lore:
+      - '&7总胜场：&e%wins%'
+      - '&7最快胜利：&e%best%'
+      - ''
+      - '&e左键 &7查看全服速度排行榜。'
+      - '&e右键 &7查看全服胜利排行榜。'
+
+sounds:
+  # 音效使用小写命名空间格式，如 block.wood.place；留空可禁用对应音效
+  join: block.note_block.pling
+  reveal: block.sand.break
+  flag: ui.button.click
+  unflag: ui.button.click
+  win: entity.player.levelup
+  lose: entity.generic.explode
+
+# 各类消息文本
+messages:
+  no-permission: '&c你没有权限这样做。'
+  players-only: '&c该命令只能由玩家执行。'
+  reloaded: '&6配置已重载，棋盘外观已按新配置重建。'
+  board:
+    created: '&6扫雷棋盘 &e%name% &6已创建（%size%x%size%，%mines% 雷），右键棋盘即可开始。'
+    deleted: '&6扫雷棋盘 &e%name% &6已移除。'
+    gone: '&c该棋盘已被删除。'
+    exists: '&c棋盘 &7%name% &c已存在！'
+    not-found: '&c棋盘 &7%name% &c不存在！'
+    invalid-name: '&c棋盘名称无效！仅允许中文、字母、数字、下划线和连字符，最长 16 位。'
+    overlapping: '&c该位置与其他棋盘区域重叠！'
+    list-empty: '&6当前没有已创建的扫雷棋盘。'
+    list-header: '&6已创建的扫雷棋盘（%amount%）：'
+    list-entry: '&e%name% &7- %size%x%size% - %state% &7(%x%, %y%, %z%)'
+    state-idle: '空闲'
+    state-playing: '对局中（%player%）'
+    state-finished: '已结束（%player%）'
+    removed-while-playing: '&c你所在的扫雷棋盘被管理员移除了！'
+  game:
+    started: '&6扫雷开始！&f%size%x%size% &7雷区共 &f%mines% &7颗雷，首次翻开必安全。&7左键开雷，右键插旗，数字上左右键开圈。'
+    abandoned: '&c你超过 &e%seconds% 秒&c没有任何操作，扫雷棋局已结束（本局用时 &e%time%&c，棋盘已保留）。'
+    in-use: '&c%player% &c正在这张棋盘上游戏，请等他结束或换一张棋盘。'
+    hijack-hint: '&7&e%player% &7已长时间无操作，你可以强行开始新游戏。'
+    ended-by-other: '&c你的扫雷棋局已被 &e%player% &c结束。'
+    quit: '&7已退出本局扫雷（用时 &e%time%&7），右键棋盘可重新开始。'
+    # 血条上方的 action bar（每秒刷新，仅棋盘 10 格内的局主可见）
+    actionbar: '&6[扫雷] &e剩余雷数: &f%mines% &6| &e用时: &f%time%'
+    lose: '&c踩雷了！本局用时 &e%time%&c。雷区已全部展示，右键棋盘再来一局。'
+    win: '&a扫雷成功！用时 &e%time%&a！总胜场 &e%wins%&a，最快纪录 &e%best%&a。'
+    stats-header: '&6玩家 &e%player% &6的扫雷战绩：'
+    stats-line: '&7总胜场：&e%wins% &7| 最快胜利：&e%best%'
+    stats-no-record: '暂无'
+    stats-none: '&7暂无对局记录，快去赢下第一场吧！'
+    stats-unknown: '&c找不到该玩家的战绩记录。'
+    stats-self: '&6我的扫雷战绩：&7总胜场 &e%wins% &7· 最快胜利 &e%best%'
+    # 扫雷统计按钮：全服最快用时排行榜（GUI 里点击"扫雷统计"发送到聊天栏）
+    speed-header: '&6===== &6&l扫雷速度排行榜 &6====='
+    speed-entry: '&6#%rank% &b%player% &7- &a%time%'
+    speed-empty: '&6#%rank% &7--'
+    speed-self: '&f你&6 #%rank% &d%player% &7- &a%time%'
+    speed-self-empty: '&f你&6 #- &7--'
+    # 右键"扫雷统计"发送的全服胜场排行榜
+    wins-header: '&6===== &6&l扫雷胜利排行榜 &6====='
+    wins-entry: '&6#%rank% &b%player% &7- &a%wins% &7胜'
+    wins-empty: '&6#%rank% &7--'
+    wins-self: '&f你&6 #%rank% &d%player% &7- &a%wins% &7胜'
+    wins-self-empty: '&f你&6 #- &7--'
+    top-header: '&6扫雷胜场榜（前 10）：'
+    top-entry: '&e#%rank% &f%player% &7- 胜场 &e%wins% &7- 最快 &e%best%'
+    top-empty: '&7还没有玩家赢过扫雷。'
+  help:
+    - '&6===== 云栖扫雷Neo ====='
+    - '&e/saoleineo create <名称> &7- 在脚下创建扫雷棋盘（管理员）'
+    - '&e/saoleineo delete <名称> &7- 移除扫雷棋盘（管理员）'
+    - '&e/saoleineo list &7- 查看所有棋盘'
+    - '&e/saoleineo stats [玩家] &7- 查看战绩'
+    - '&e/saoleineo top &7- 查看胜场榜'
+    - '&e/saoleineo reload &7- 热重载配置并重建棋盘外观（管理员）'
+    - '&7游戏内：右键闲置棋盘开始，左键开雷，右键插旗；数字上左右键开圈。'
+    - '&7局主长时间无操作后，其他人可右键棋盘强行开局；无操作超时棋局作废。'

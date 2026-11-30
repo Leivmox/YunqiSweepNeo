@@ -1,0 +1,23 @@
+name: YunqiSweepNeo
+version: 1.1.6
+main: com.yunqi.sweepneo.YunqiSweepNeo
+api-version: '1.21'
+authors: [wu]
+description: 云栖扫雷Neo - 站立点击版 16x16 扫雷小游戏（左键开雷、右键插旗）
+
+commands:
+  saoleineo:
+    description: 云栖扫雷Neo
+    usage: /saoleineo help
+    aliases: [sweepneo, msneo]
+
+permissions:
+  sweepneo.admin:
+    description: 管理扫雷棋盘（创建/删除/重载）
+    default: op
+  sweepneo.use:
+    description: 玩扫雷
+    default: true
+  sweepneo.stats:
+    description: 查看战绩
+    default: true
