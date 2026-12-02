@@ -16,6 +16,8 @@ import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -37,6 +39,8 @@ public class Board {
 
     private final List<Entity> parts = new ArrayList<>();
     private UUID interactionId;
+    private UUID ticketWorldId;
+    private final Set<Long> ticketChunks = new HashSet<>();
     /** 棋盘上方悬浮字（非持久化，随棋盘重建）。 */
     private TextDisplay hologram;
 
@@ -237,11 +241,27 @@ public class Board {
         return baseTop(plugin) + h;
     }
 
-    /** 强制加载棋盘覆盖的区块：棋盘实体均为非持久化，区块卸载会被永久丢弃（棋盘消失）。 */
+    void releaseTickets(YunqiSweepNeo plugin, World world) {
+        if (!world.getUID().equals(ticketWorldId)) return;
+        for (long chunk : ticketChunks) plugin.getBoardManager().releaseChunk(world, chunk);
+        ticketChunks.clear();
+        ticketWorldId = null;
+    }
+
+    /** 通过插件票据保持棋盘区块加载，不修改世界的全局强制加载标记。 */
     public void setForceLoaded(YunqiSweepNeo plugin, boolean on) {
-        World world = world();
-        if (world == null) return;
-        double half = tableWidth(plugin) / 2 + 1.0;
+        BoardManager manager = plugin.getBoardManager();
+        World world = on ? world() : null;
+        if (!on || world == null || (ticketWorldId != null && !world.getUID().equals(ticketWorldId))) {
+            if (ticketWorldId != null) {
+                for (long chunk : ticketChunks) manager.releaseChunk(ticketWorldId, chunk);
+            }
+            ticketChunks.clear();
+            ticketWorldId = null;
+        }
+        if (!on || world == null) return;
+        Set<Long> required = new HashSet<>();
+        double half = tableWidth(plugin) / 2 + headerWidth(plugin) + headerShift(plugin) + 1.0;
         double centerX = cx + 0.5, centerZ = cz + 0.5;
         int minX = (int) Math.floor((centerX - half) / 16.0);
         int maxX = (int) Math.floor((centerX + half) / 16.0);
@@ -249,8 +269,21 @@ public class Board {
         int maxZ = (int) Math.floor((centerZ + half) / 16.0);
         for (int x = minX; x <= maxX; x++) {
             for (int z = minZ; z <= maxZ; z++) {
-                world.getChunkAt(x, z).setForceLoaded(on);
+                required.add(((long) x << 32) | (z & 0xffffffffL));
             }
+        }
+        if (ticketWorldId == null) ticketWorldId = world.getUID();
+        for (long chunk : required) {
+            if (ticketChunks.contains(chunk)) continue;
+            manager.retainChunk(world, chunk);
+            ticketChunks.add(chunk);
+        }
+        var iterator = ticketChunks.iterator();
+        while (iterator.hasNext()) {
+            long chunk = iterator.next();
+            if (required.contains(chunk)) continue;
+            manager.releaseChunk(ticketWorldId, chunk);
+            iterator.remove();
         }
     }
 
@@ -300,6 +333,7 @@ public class Board {
 
     /** 生成棋盘全部实体（先清理旧实体再重建）。 */
     public void spawnTable(YunqiSweepNeo plugin) {
+        setForceLoaded(plugin, true);
         destroy();
         World world = world();
         if (world == null) return;

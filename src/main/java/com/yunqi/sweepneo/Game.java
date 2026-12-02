@@ -20,8 +20,10 @@ import org.joml.Vector3f;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
@@ -58,6 +60,7 @@ public class Game {
     private boolean minesPlaced;    // 首次翻开后才布雷（首击必安全）
     private int revealedCount;
     private int flagCount;
+    private int gameMineCount;
     private int[] exploded;         // 踩雷点 {r,c}，null 表示未踩雷
 
     // ==================== 对局计时 ====================
@@ -70,6 +73,8 @@ public class Game {
     // 盖板（未翻开的格子）与文字（数字/旗/雷），同一格同一时刻只有其中一种
     private BlockDisplay[][] covers;
     private TextDisplay[][] texts;
+    private final Map<UUID, Long> chordHintVersions = new HashMap<>();
+    private long chordHintVersion;
 
     // ==================== 顶部信息条显示 ====================
     // 棋盘远端加宽的一格格带：中间笑脸（点击可退出/重开），左侧剩余雷数，右侧计时
@@ -83,11 +88,13 @@ public class Game {
     Game(YunqiSweepNeo plugin, Board board) {
         this.plugin = plugin;
         this.board = board;
+        gameMineCount = configuredMineCount();
     }
 
     /** 空棋盘的初始外观：全部格子盖上盖板。 */
     public void initVisuals() {
         clearCellDisplays();
+        removeHeaderDisplays();
         int size = board.getSize();
         mines = new boolean[size][size];
         numbers = new int[size][size];
@@ -134,8 +141,9 @@ public class Game {
      */
     public boolean isHijackable() {
         if (state != State.PLAYING) return true;
-        long hijackMs = plugin.getConfig().getLong("game.hijack-after-seconds", 60) * 1000L;
-        return System.currentTimeMillis() - lastActionAt >= hijackMs;
+        long seconds = plugin.getConfig().getLong("game.hijack-after-seconds", 60);
+        if (seconds <= 0) return false;
+        return System.currentTimeMillis() - lastActionAt >= seconds * 1000L;
     }
 
     /** 棋局是否已分出胜负（残局展示态）。 */
@@ -162,7 +170,6 @@ public class Game {
                 plugin.send(old, "messages.game.ended-by-other", "%player%", player.getName());
             }
         }
-        initVisuals();
         owner = player.getUniqueId();
         ownerName = player.getName();
         minesPlaced = false;
@@ -174,10 +181,14 @@ public class Game {
         long now = System.currentTimeMillis();
         startedAt = now;
         lastActionAt = now;
+        lastBarAt = 0L;
+        frozenMs = -1L;
+        gameMineCount = configuredMineCount();
+        initVisuals();
         playSound(player, plugin.raw("sounds.join"));
         plugin.send(player, "messages.game.started",
                 "%size%", String.valueOf(board.getSize()),
-                "%mines%", String.valueOf(mineCount()));
+                "%mines%", String.valueOf(gameMineCount));
         updateHologram();
     }
 
@@ -283,9 +294,18 @@ public class Game {
         ownerName = null;
         state = State.IDLE;
         outcome = Outcome.NONE;
-        fireworks.clear();
+        clearVisuals();
+    }
+
+    /** 仅清理显示实体，保留棋局数据与逻辑状态，供世界卸载时调用。 */
+    public void clearVisuals() {
         clearCellDisplays();
         removeHeaderDisplays();
+        for (UUID id : fireworks) {
+            org.bukkit.entity.Entity entity = Bukkit.getEntity(id);
+            if (entity != null) entity.remove();
+        }
+        fireworks.clear();
     }
 
     // ==================== 主循环 ====================
@@ -326,13 +346,13 @@ public class Game {
 
     // ==================== 扫雷逻辑 ====================
 
-    private int mineCount() {
+    private int configuredMineCount() {
         int v = plugin.getConfig().getInt("game.mines", 40);
         return Math.max(1, Math.min(v, board.getSize() * board.getSize() - 9));
     }
 
     private int remainingMines() {
-        return mineCount() - flagCount;
+        return gameMineCount - flagCount;
     }
 
     /** 本局用时（毫秒）。自开局起持续计时，胜负/作废/退出后定格（frozenMs）。 */
@@ -366,7 +386,7 @@ public class Game {
     /** 首次翻开时布雷：避开首击格及其周围 8 格（首击必开空地）。 */
     private void placeMines(int safeRow, int safeCol) {
         int size = board.getSize();
-        int total = mineCount();
+        int total = gameMineCount;
         List<int[]> candidates = new ArrayList<>();
         for (int r = 0; r < size; r++) {
             for (int c = 0; c < size; c++) {
@@ -436,7 +456,7 @@ public class Game {
         }
         if (player != null) playSound(player, plugin.raw("sounds.reveal"));
         // 胜利判定：全部非雷格已翻开
-        if (revealedCount >= board.getSize() * board.getSize() - mineCount()) {
+        if (revealedCount >= board.getSize() * board.getSize() - gameMineCount) {
             win();
         }
     }
@@ -513,9 +533,15 @@ public class Game {
             }
         }
         if (flashed.isEmpty()) return;
+        long version = ++chordHintVersion;
+        for (BlockDisplay cover : flashed) chordHintVersions.put(cover.getUniqueId(), version);
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             for (BlockDisplay cover : flashed) {
-                if (cover.isValid()) cover.setBlock(restoreMaterial.createBlockData());
+                UUID id = cover.getUniqueId();
+                if (chordHintVersions.getOrDefault(id, -1L) == version) {
+                    chordHintVersions.remove(id);
+                    if (cover.isValid()) cover.setBlock(restoreMaterial.createBlockData());
+                }
             }
         }, ticks);
     }
@@ -686,7 +712,9 @@ public class Game {
 
     private void removeCover(int row, int col) {
         if (covers[row][col] != null) {
-            covers[row][col].remove();
+            BlockDisplay cover = covers[row][col];
+            chordHintVersions.remove(cover.getUniqueId());
+            cover.remove();
             covers[row][col] = null;
         }
     }
@@ -699,6 +727,7 @@ public class Game {
     }
 
     private void clearCellDisplays() {
+        chordHintVersions.clear();
         int size = board.getSize();
         if (covers != null) {
             for (int r = 0; r < size && r < covers.length; r++) {
@@ -874,6 +903,12 @@ public class Game {
             initVisuals();
             return;
         }
+        if (board.world() == null) {
+            clearCellDisplays();
+            removeHeaderDisplays();
+            return;
+        }
+        chordHintVersions.clear();
         int size = board.getSize();
         // 先记录旧实体再重建，避免重建中途引用被覆盖
         List<org.bukkit.entity.Entity> old = new ArrayList<>();
@@ -936,6 +971,7 @@ public class Game {
         section.set("owner-name", ownerName == null ? "" : ownerName);
         section.set("outcome", outcome.name());
         section.set("mines-placed", minesPlaced);
+        section.set("mine-count", gameMineCount);
         List<String> mineList = new ArrayList<>();
         List<String> flagList = new ArrayList<>();
         List<String> revealList = new ArrayList<>();
@@ -966,21 +1002,34 @@ public class Game {
             outcome = Outcome.NONE;
         }
         minesPlaced = section.getBoolean("mines-placed", false);
+        gameMineCount = Math.max(1, Math.min(section.getInt("mine-count", configuredMineCount()), size * size - 9));
+        int restoredMines = 0;
         for (String line : section.getStringList("mines")) {
             int[] pos = parse(line, size);
-            if (pos != null) mines[pos[0]][pos[1]] = true;
+            if (pos != null && !mines[pos[0]][pos[1]]) {
+                mines[pos[0]][pos[1]] = true;
+                restoredMines++;
+            }
+        }
+        if (restoredMines > 0) {
+            gameMineCount = restoredMines;
+            minesPlaced = true;
         }
         for (int r = 0; r < size; r++) {
             for (int c = 0; c < size; c++) {
                 numbers[r][c] = mines[r][c] ? -1 : countNeighbors(r, c);
             }
         }
-        flagCount = 0;
         for (String line : section.getStringList("flags")) {
             int[] pos = parse(line, size);
-            if (pos != null && !revealed[pos[0]][pos[1]]) {
+            if (pos != null && !revealed[pos[0]][pos[1]] && !flagged[pos[0]][pos[1]]) {
                 flagged[pos[0]][pos[1]] = true;
-                flagCount++;
+            }
+        }
+        flagCount = 0;
+        for (int r = 0; r < size; r++) {
+            for (int c = 0; c < size; c++) {
+                if (flagged[r][c] && !revealed[r][c]) flagCount++;
             }
         }
         revealedCount = 0;

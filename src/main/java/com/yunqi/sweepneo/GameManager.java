@@ -19,6 +19,8 @@ public class GameManager {
     private final Map<String, Game> games = new LinkedHashMap<>();
     private BukkitTask tickTask;
     private BukkitTask saveTask;
+    private boolean gamesLoadSuccessful = true;
+    private String lastSavedGames;
 
     public GameManager(YunqiSweepNeo plugin) {
         this.plugin = plugin;
@@ -58,6 +60,7 @@ public class GameManager {
     }
 
     public void startTickTask() {
+        if (tickTask != null) tickTask.cancel();
         tickTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             for (Game game : new ArrayList<>(games.values())) {
                 game.tick();
@@ -70,12 +73,24 @@ public class GameManager {
      * 状态一律为无对局（离座时间不记录，重启后本人也无法继续）。
      */
     public void loadGames() {
+        gamesLoadSuccessful = true;
+        lastSavedGames = null;
+        if (!plugin.getBoardManager().isLoadSuccessful()) {
+            gamesLoadSuccessful = false;
+            return;
+        }
         for (Board board : plugin.getBoardManager().all()) {
             getOrCreate(board);
         }
         File file = new File(plugin.getDataFolder(), "games.yml");
-        if (!file.exists()) return;
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration yaml;
+        try {
+            yaml = YamlStore.load(file, "games.yml", plugin);
+            lastSavedGames = yaml.saveToString();
+        } catch (IOException | org.bukkit.configuration.InvalidConfigurationException e) {
+            gamesLoadSuccessful = false;
+            return;
+        }
         ConfigurationSection root = yaml.getConfigurationSection("games");
         if (root == null) return;
         for (String name : root.getKeys(false)) {
@@ -88,7 +103,14 @@ public class GameManager {
     }
 
     /** 启动棋盘内容定期落盘（game.save-interval-seconds，默认 10 秒）。 */
+    public void restartSaveTask() {
+        if (saveTask != null) saveTask.cancel();
+        saveTask = null;
+        startSaveTask();
+    }
+
     public void startSaveTask() {
+        if (saveTask != null) saveTask.cancel();
         long interval = plugin.getConfig().getLong("game.save-interval-seconds", 10) * 20L;
         if (interval < 100L) interval = 200L;
         saveTask = Bukkit.getScheduler().runTaskTimer(plugin, this::saveGames, interval, interval);
@@ -96,16 +118,20 @@ public class GameManager {
 
     /** 把棋盘内容写入 games.yml（进行中与残局一并保存，空盘跳过）。 */
     public void saveGames() {
+        if (!gamesLoadSuccessful || !plugin.getBoardManager().isLoadSuccessful()) return;
         YamlConfiguration yaml = new YamlConfiguration();
         for (Map.Entry<String, Game> entry : games.entrySet()) {
             Game game = entry.getValue();
             if (!game.hasSaveData()) continue;
             game.saveTo(yaml.createSection("games." + entry.getKey()));
         }
+        String contents = yaml.saveToString();
+        if (contents.equals(lastSavedGames)) return;
         try {
-            yaml.save(new File(plugin.getDataFolder(), "games.yml"));
+            YamlStore.save(new File(plugin.getDataFolder(), "games.yml"), contents);
+            lastSavedGames = contents;
         } catch (IOException e) {
-            plugin.getLogger().warning("无法保存棋盘文件: " + e.getMessage());
+            plugin.getLogger().warning("无法保存对局文件: " + e.getMessage());
         }
     }
 

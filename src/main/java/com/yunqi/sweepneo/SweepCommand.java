@@ -79,10 +79,10 @@ public class SweepCommand implements CommandExecutor, TabCompleter {
         // 棋盘朝向吸附到玩家朝向最近的 90 度倍数
         float yaw = Math.round(loc.getYaw() / 90f) * 90f;
         Board board = new Board(name, world, cx, cy, cz, size, yaw);
+        board.setForceLoaded(plugin, true);
         board.spawnTable(plugin);
         plugin.getBoardManager().add(board);
         plugin.getGameManager().getOrCreate(board);
-        board.setForceLoaded(plugin, true);
         plugin.send(sender, "messages.board.created",
                 "%name%", name,
                 "%size%", String.valueOf(size),

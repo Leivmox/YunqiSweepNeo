@@ -94,9 +94,11 @@ public final class YunqiSweepNeo extends JavaPlugin {
     public void hotReload() {
         reloadConfig();
         for (Board board : boardManager.all()) {
+            board.setForceLoaded(this, true);
             board.spawnTable(this);
             Game game = gameManager.byBoard(board);
             if (game != null) game.rebuildVisuals();
         }
+        gameManager.restartSaveTask();
     }
 }

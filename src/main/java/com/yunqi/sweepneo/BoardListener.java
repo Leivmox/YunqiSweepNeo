@@ -5,6 +5,9 @@ import org.bukkit.entity.Interaction;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.world.WorldLoadEvent;
+import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -19,6 +22,22 @@ public class BoardListener implements Listener {
 
     public BoardListener(YunqiSweepNeo plugin) {
         this.plugin = plugin;
+    }
+
+    @EventHandler
+    public void onWorldLoad(WorldLoadEvent event) {
+        plugin.getBoardManager().loadWorld(event.getWorld());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onWorldUnload(WorldUnloadEvent event) {
+        plugin.getGameManager().saveGames();
+        plugin.getBoardManager().unloadWorld(event.getWorld());
+        plugin.getServer().getScheduler().runTask(plugin, () -> {
+            if (plugin.getServer().getWorld(event.getWorld().getUID()) == event.getWorld()) {
+                plugin.getBoardManager().loadWorld(event.getWorld());
+            }
+        });
     }
 
     @EventHandler

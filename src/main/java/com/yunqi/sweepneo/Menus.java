@@ -68,6 +68,13 @@ public final class Menus {
         return m == null ? Material.matchMaterial(def) : m;
     }
 
+    private static int firstAvailableSlot(int size, Set<Integer> occupied) {
+        for (int slot = 0; slot < size; slot++) {
+            if (!occupied.contains(slot)) return slot;
+        }
+        return -1;
+    }
+
     /** 主菜单：新游戏 / 我的战绩（lore 展示查看者本人的战绩预览）。 */
     public static Inventory mainMenu(YunqiSweepNeo plugin, Game game, Player player) {
         int size = rows(plugin, "menu.rows", 3) * 9;
@@ -79,7 +86,12 @@ public final class Menus {
                 "menu.items.background.display-name", "menu.items.background.lore");
         for (int i = 0; i < size; i++) inv.setItem(i, background);
         // 新游戏（所有人可用；进行中的棋局会被强行结束）
-        int newSlot = Math.max(0, Math.min(size - 1, plugin.getConfig().getInt("menu.items.new-game.slot", 11)));
+        int newSlot = plugin.getConfig().getInt("menu.items.new-game.slot", 11);
+        if (newSlot < 0 || newSlot >= size) {
+            plugin.getLogger().warning("menu.items.new-game.slot is outside the menu; using an available slot.");
+            newSlot = firstAvailableSlot(size, Set.of());
+        }
+        if (newSlot < 0 || newSlot >= size) newSlot = 0;
         holder.newGameSlots.add(newSlot);
         inv.setItem(newSlot, item(plugin,
                 material(plugin, "menu.items.new-game.material", "TNT"),
@@ -88,7 +100,12 @@ public final class Menus {
         long[] stats = plugin.getStatsManager().get(player.getUniqueId());
         String wins = String.valueOf(stats[0]);
         String best = stats[1] > 0 ? Text.duration(stats[1]) : plugin.raw("messages.game.stats-no-record");
-        int statsSlot = Math.max(0, Math.min(size - 1, plugin.getConfig().getInt("menu.items.stats.slot", 15)));
+        int statsSlot = plugin.getConfig().getInt("menu.items.stats.slot", 15);
+        if (statsSlot < 0 || statsSlot >= size || statsSlot == newSlot) {
+            plugin.getLogger().warning("menu.items.stats.slot is invalid or collides with new-game; using an available slot.");
+            Set<Integer> occupied = new HashSet<>(holder.newGameSlots);
+            statsSlot = firstAvailableSlot(size, occupied);
+        }
         holder.statsSlots.add(statsSlot);
         inv.setItem(statsSlot, item(plugin,
                 material(plugin, "menu.items.stats.material", "WRITABLE_BOOK"),

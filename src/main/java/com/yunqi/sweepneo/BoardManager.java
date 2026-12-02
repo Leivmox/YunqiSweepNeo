@@ -1,5 +1,8 @@
 package com.yunqi.sweepneo;
 
+import org.bukkit.Bukkit;
+import org.bukkit.World;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Interaction;
@@ -17,16 +20,82 @@ public class BoardManager {
 
     private final YunqiSweepNeo plugin;
     private final Map<String, Board> boards = new LinkedHashMap<>();
+    private final Map<java.util.UUID, Map<Long, Integer>> chunkReferences = new LinkedHashMap<>();
+    private boolean loadSuccessful;
+    private String lastSaved;
+
+    public boolean isLoadSuccessful() {
+        return loadSuccessful;
+    }
+
+    void retainChunk(World world, long chunk) {
+        Map<Long, Integer> counts = chunkReferences.computeIfAbsent(world.getUID(), id -> new LinkedHashMap<>());
+        int count = counts.getOrDefault(chunk, 0);
+        if (count == 0) world.addPluginChunkTicket((int) (chunk >> 32), (int) chunk, plugin);
+        counts.put(chunk, count + 1);
+    }
+
+    void releaseChunk(java.util.UUID worldId, long chunk) {
+        releaseChunk(worldId, Bukkit.getWorld(worldId), chunk);
+    }
+
+    void releaseChunk(World world, long chunk) {
+        releaseChunk(world.getUID(), world, chunk);
+    }
+
+    private void releaseChunk(java.util.UUID worldId, World world, long chunk) {
+        Map<Long, Integer> counts = chunkReferences.get(worldId);
+        if (counts == null) return;
+        Integer count = counts.get(chunk);
+        if (count == null) return;
+        if (count > 1) {
+            counts.put(chunk, count - 1);
+            return;
+        }
+        if (world != null) world.removePluginChunkTicket((int) (chunk >> 32), (int) chunk, plugin);
+        counts.remove(chunk);
+        if (counts.isEmpty()) chunkReferences.remove(worldId);
+    }
+
+    public void loadWorld(World world) {
+        for (Board board : boards.values()) {
+            if (!board.getWorldName().equals(world.getName())) continue;
+            board.setForceLoaded(plugin, true);
+            board.spawnTable(plugin);
+            Game game = plugin.getGameManager().byBoard(board);
+            if (game == null) plugin.getGameManager().getOrCreate(board);
+            else game.rebuildVisuals();
+        }
+    }
+
+    public void unloadWorld(World world) {
+        for (Board board : boards.values()) {
+            if (!board.getWorldName().equals(world.getName())) continue;
+            Game game = plugin.getGameManager().byBoard(board);
+            if (game != null) game.clearVisuals();
+            board.destroy();
+            board.releaseTickets(plugin, world);
+        }
+        chunkReferences.remove(world.getUID());
+    }
 
     public BoardManager(YunqiSweepNeo plugin) {
         this.plugin = plugin;
     }
 
     public void load() {
-        boards.clear();
+        loadSuccessful = false;
         File file = new File(plugin.getDataFolder(), "boards.yml");
-        if (!file.exists()) return;
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration yaml;
+        try {
+            yaml = YamlStore.load(file, "boards.yml", plugin);
+        } catch (IOException | InvalidConfigurationException e) {
+            return;
+        }
+        loadSuccessful = true;
+        lastSaved = yaml.saveToString();
+        destroyAll();
+        boards.clear();
         ConfigurationSection root = yaml.getConfigurationSection("boards");
         if (root == null) return;
         int size = boardSize();
@@ -39,10 +108,9 @@ public class BoardManager {
                     root.getInt(key + ".cy"),
                     root.getInt(key + ".cz"),
                     root.getInt(key + ".size", size), yaw);
-            board.spawnTable(plugin);
-            // 棋盘实体为非持久化：必须强制加载所在区块，否则区块卸载后棋盘消失
-            board.setForceLoaded(plugin, true);
             boards.put(key, board);
+            board.setForceLoaded(plugin, true);
+            board.spawnTable(plugin);
         }
         plugin.getLogger().info("已加载 " + boards.size() + " 张扫雷棋盘。");
     }
@@ -54,6 +122,7 @@ public class BoardManager {
     }
 
     public void save() {
+        if (!loadSuccessful) return;
         YamlConfiguration yaml = new YamlConfiguration();
         for (Board board : boards.values()) {
             String path = "boards." + board.getName();
@@ -64,8 +133,11 @@ public class BoardManager {
             yaml.set(path + ".size", board.getSize());
             yaml.set(path + ".yaw", (double) board.getYaw());
         }
+        String contents = yaml.saveToString();
+        if (contents.equals(lastSaved)) return;
         try {
-            yaml.save(new File(plugin.getDataFolder(), "boards.yml"));
+            YamlStore.save(new File(plugin.getDataFolder(), "boards.yml"), contents);
+            lastSaved = contents;
         } catch (IOException e) {
             plugin.getLogger().warning("无法保存棋盘文件: " + e.getMessage());
         }
@@ -124,8 +196,8 @@ public class BoardManager {
     /** 销毁全部棋盘实体（插件卸载/热重载时调用，防止实体残留）。 */
     public void destroyAll() {
         for (Board board : boards.values()) {
-            board.setForceLoaded(plugin, false);
             board.destroy();
+            board.setForceLoaded(plugin, false);
         }
     }
 }

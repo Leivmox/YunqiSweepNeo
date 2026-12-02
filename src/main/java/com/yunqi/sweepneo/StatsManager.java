@@ -19,6 +19,8 @@ public class StatsManager {
     // [0] 胜场 [1] 最快胜利毫秒（0 = 暂无）
     private final Map<UUID, long[]> stats = new HashMap<>();
     private final Map<UUID, String> names = new HashMap<>();
+    private boolean loadSuccessful = true;
+    private String lastSaved;
 
     public StatsManager(YunqiSweepNeo plugin) {
         this.plugin = plugin;
@@ -27,24 +29,28 @@ public class StatsManager {
     public void load() {
         stats.clear();
         names.clear();
+        loadSuccessful = true;
         File file = new File(plugin.getDataFolder(), "stats.yml");
-        if (!file.exists()) return;
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
-        ConfigurationSection root = yaml.getConfigurationSection("stats");
-        if (root == null) return;
-        for (String key : root.getKeys(false)) {
-            try {
-                UUID uuid = UUID.fromString(key);
-                stats.put(uuid, new long[]{
-                        root.getLong(key + ".wins"),
-                        root.getLong(key + ".best-ms")});
-                names.put(uuid, root.getString(key + ".name", "???"));
-            } catch (IllegalArgumentException ignored) {
+        try {
+            YamlConfiguration yaml = YamlStore.load(file, "stats.yml", plugin);
+            lastSaved = yaml.saveToString();
+            ConfigurationSection root = yaml.getConfigurationSection("stats");
+            if (root == null) return;
+            for (String key : root.getKeys(false)) {
+                try {
+                    UUID uuid = UUID.fromString(key);
+                    stats.put(uuid, new long[]{root.getLong(key + ".wins"), root.getLong(key + ".best-ms")});
+                    names.put(uuid, root.getString(key + ".name", "???"));
+                } catch (IllegalArgumentException ignored) {
+                }
             }
+        } catch (IOException | org.bukkit.configuration.InvalidConfigurationException e) {
+            loadSuccessful = false;
         }
     }
 
     public void save() {
+        if (!loadSuccessful) return;
         YamlConfiguration yaml = new YamlConfiguration();
         for (Map.Entry<UUID, long[]> entry : stats.entrySet()) {
             String path = "stats." + entry.getKey();
@@ -53,8 +59,11 @@ public class StatsManager {
             yaml.set(path + ".wins", value[0]);
             yaml.set(path + ".best-ms", value[1]);
         }
+        String contents = yaml.saveToString();
+        if (contents.equals(lastSaved)) return;
         try {
-            yaml.save(new File(plugin.getDataFolder(), "stats.yml"));
+            YamlStore.save(new File(plugin.getDataFolder(), "stats.yml"), contents);
+            lastSaved = contents;
         } catch (IOException e) {
             plugin.getLogger().warning("无法保存战绩文件: " + e.getMessage());
         }
