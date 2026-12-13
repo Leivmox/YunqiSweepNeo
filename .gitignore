@@ -12,3 +12,12 @@ target/
 .settings/
 .project
 .classpath
+
+# 本机构建配置（含本机路径，禁止提交）
+build.local.ps1
+
+# 系统与编辑器杂项
+Thumbs.db
+desktop.ini
+.DS_Store
+*.log
